@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IRON COACH • Consultoria Fitness</title><link rel="stylesheet" href="style.css"></head><body><canvas id="fx"></canvas><div id="glow"></div><div id="sp"></div><div class="side l">NO PAIN • NO GAIN</div><div class="side r">IRON COACH</div>
+<div class="ticker"><div class="track" id="tk"></div></div>
+<header class="nav">
+ <div class="brand" data-go="home"><img src="logo.png" alt="" onerror="this.remove()"><b>IRON<span>COACH</span></b></div>
+ <button class="btn" id="authBtn" data-go="login">Entrar</button>
+</header>
+
+<!-- HOME -->
+<section id="home" class="view on">
+ <div class="hero">
+  <img class="trainer" src="Gemini_Generated_Image_26a33056b54960ee.png" alt="Treinador" onerror="this.outerHTML='<div class=trainer ph>COLOQUE<br>treinador.png</div>'">
+  <div class="hero-txt"><small>CONSULTORIA ONLINE • TREINO • DIETA</small><h1>SUA BASE<br><em>ESTÁ AQUI</em></h1>
+   <p class="tw"><span id="tw"></span><u>|</u></p>
+   <div class="cta"><button class="btn big" data-go="login">Acessar minha área</button><a class="btn ghost" href="#book">Agendar avaliação</a></div></div>
+  <div class="chipcol"><div class="chip">🔥 <b>+350</b> alunos</div><div class="chip">⭐ <b>4.9</b> avaliação</div><div class="chip">📉 <b>12kg</b> média perdida</div></div>
+ </div>
+ <div class="band"><div class="track" id="tk2"></div></div>
+ <div class="wrap wide">
+  <h2 class="rv">O QUE VOCÊ <em>LEVA</em></h2>
+  <div class="bento">
+   <div class="tile t1 rv" style="--e:'🏋️';--c:#e10600;--img:url(img/treino.jpg)"><span>🏋️</span><b>Treinos que evoluem</b><p>Planilha por dia, vídeo de execução de cada exercício, descanso planejado e cargas que sobem mês a mês.</p></div>
+   <div class="tile t2 rv" style="--e:'🥗';--c:#ff8a00;--img:url(img/dieta.jpg)"><span>🥗</span><b>Dieta sob medida</b><p>Calculadoras de kcal e montagem do seu dia.</p></div>
+   <div class="tile t3 rv" style="--e:'📈';--c:#ff3b30;--img:url(img/evolucao.jpg)"><span>📈</span><b>Evolução real</b><p>Gráficos com seus dados semanais.</p></div>
+   <div class="tile t4 rv" style="--e:'📏';--c:#b00000;--img:url(img/avaliacao.jpg)"><span>📏</span><b>Avaliação física</b><p>Medidas, bioimpedância e reavaliações para ajustar o plano com precisão.</p></div>
+   <div class="tile t5 rv" style="--e:'💬';--c:#ff5a00;--img:url(img/suporte.jpg)"><span>💬</span><b>Suporte direto no WhatsApp</b><p>Tirou dúvida de execução, troca de exercício ou ajuste na dieta? O treinador responde rápido, sem robô.</p></div>
+  </div>
+  <div class="stats rv"><div><b data-n="350">0</b><span>alunos transformados</span></div><div><b data-n="8">0</b><span>anos de estrada</span></div><div><b data-n="98">0</b><span>% de satisfação</span></div><div><b data-n="12">0</b><span>kg perdidos em média</span></div></div>
+  <h2 class="rv">COMO <em>FUNCIONA</em></h2>
+  <div class="steps"><div class="card rv"><i>01</i><b>🎯 Avaliação</b><p>Avaliação física e definição do objetivo.</p></div><div class="card rv"><i>02</i><b>📋 Plano</b><p>Treino e dieta montados para você.</p></div><div class="card rv"><i>03</i><b>🚀 Evolução</b><p>Você registra, eu ajusto. Resultado constante.</p></div></div>
+  <h2 class="rv">ESCOLHA SEU <em>PLANO</em></h2>
+  <div class="grid3">
+   <div class="card plan rv"><b>Consultoria Online</b><div class="price">R$149<small>/mês</small></div><p>✔ Treino personalizado<br>✔ Vídeos de execução<br>✔ Suporte WhatsApp</p><button class="btn" data-go="login">Quero este</button></div>
+   <div class="card plan hot rv"><em class="badge">🏆 CAMPEÃO DE VENDAS</em><b>Consultoria Plus</b><div class="price">R$219<small>/mês</small></div><p>✔ Treino + Dieta<br>✔ Avaliações mensais<br>✔ Ajustes de carga</p><button class="btn" data-go="login">Quero este</button></div>
+   <div class="card plan rv"><b>Montagem de Dieta</b><div class="price">R$89<small>único</small></div><p>✔ Plano alimentar<br>✔ Lista de substituições<br>✔ Meta de kcal</p><button class="btn" data-go="login">Quero este</button></div>
+  </div>
+  <h2 class="rv">QUEM TREINA <em>APROVA</em></h2>
+  <div class="grid3">
+   <div class="card rv"><div class="stars">★★★★★</div>“Perdi 12kg em 4 meses seguindo a planilha.”<br><b>👩 Mariana S.</b></div>
+   <div class="card rv"><div class="stars">★★★★★</div>“Ver o gráfico de carga subindo me motiva demais.”<br><b>👨 Rafael T.</b></div>
+   <div class="card rv"><div class="stars">★★★★★</div>“Dieta prática e treino que cabe na minha rotina.”<br><b>👩 Camila A.</b></div>
+  </div>
+  <h2 class="rv">DÚVIDAS <em>FREQUENTES</em></h2>
+  <div class="faq rv">
+   <details open><summary>Preciso de academia para treinar?</summary><p>Não necessariamente. Na avaliação inicial você me conta onde treina: <b>academia completa, academia de condomínio ou em casa</b> com poucos equipamentos. O treino é montado só com o que você tem disponível, e cada exercício tem um vídeo mostrando a execução correta.</p></details>
+   <details><summary>Como funciona a consultoria, passo a passo?</summary><p><b>1.</b> Você agenda a avaliação física e me conta seu objetivo, rotina e histórico de treino.<br><b>2.</b> Eu monto sua planilha (e a dieta, se o plano incluir) e você recebe o acesso à área do aluno.<br><b>3.</b> Você treina, marca os exercícios e registra cargas e peso toda semana.<br><b>4.</b> Eu acompanho seus números e ajusto o plano sempre que necessário.</p></details>
+   <details><summary>Como acompanho minha evolução?</summary><p>Na aba <b>Progressão</b> você informa a carga de cada exercício e seu peso corporal uma vez por semana. O gráfico se monta sozinho e mostra se você está subindo carga ou emagrecendo no ritmo certo. Seus dados ficam salvos no aparelho e também servem de base para as reavaliações.</p></details>
+   <details><summary>Qual a diferença entre os planos?</summary><p><b>Consultoria Online:</b> treino personalizado, vídeos de execução e suporte no WhatsApp.<br><b>Consultoria Plus (campeão de vendas):</b> tudo isso + dieta completa, avaliações mensais e ajuste de carga.<br><b>Montagem de Dieta:</b> pagamento único, só o plano alimentar com meta de kcal e substituições.</p></details>
+   <details><summary>Como funciona a parte de dieta?</summary><p>Você calcula sua <b>meta diária de calorias</b> (considerando peso, altura, idade, nível de atividade e objetivo) e depois monta seu dia escolhendo alimentos e gramas. O sistema soma kcal, proteína, carboidrato e gordura em tempo real e mostra o quanto falta para bater a meta.</p></details>
+   <details><summary>Posso trocar de plano ou cancelar?</summary><p>Sim. Você pode subir ou descer de plano quando quiser, falando direto com o treinador, e o ajuste vale a partir do próximo ciclo. Não há fidelidade obrigatória: você continua porque está tendo resultado.</p></details>
+   <details><summary>Como agendo minha avaliação física?</summary><p>Basta preencher o formulário aqui embaixo com nome, e-mail, a data que prefere e seu objetivo. Você recebe a confirmação do horário em até 24 horas. A avaliação leva cerca de 40 minutos e inclui medidas, peso e conversa sobre sua rotina.</p></details>
+  </div>
+  <div class="book rv" id="book"><div><h2>QUER <em>COMEÇAR?</em></h2><p>Conte seu objetivo e marque sua avaliação física. 🔥</p><div class="chip">⚡ Resposta em até 24h</div></div>
+   <form id="evalForm" class="box"><b>Entre em contato e marque sua avaliação</b>
+    <input name="nome" placeholder="Seu nome" required><input name="email" type="email" placeholder="E-mail" required>
+    <input name="data" type="date" required><textarea name="msg" placeholder="Seu objetivo"></textarea>
+    <button class="btn">Enviar</button><small id="evalOk"></small></form></div>
+ </div>
+</section>
+
+<!-- LOGIN -->
+<section id="login" class="view"><form id="loginForm" class="box login">
+ <h2>🔐 ENTRAR</h2><p class="sub">Acesse sua área exclusiva</p><input id="u" placeholder="Usuário" required><input id="p" type="password" placeholder="Senha" required>
+ <button class="btn">Acessar</button><small>Demo: <b>aluno / 123</b> • <b>admin / admin</b></small><small id="err"></small><a class="back" data-go="home">← Voltar ao site</a></form></section>
+
+<!-- ALUNO -->
+<section id="student" class="view"><div class="wrap">
+ <h2 id="hi"></h2>
+ <div class="tabs" data-for="student"><button class="on" data-t="t-dash">Início</button><button data-t="t-treino">Treino</button><button data-t="t-dieta">Dieta</button><button data-t="t-prog">Progressão</button></div>
+ <div id="t-dash" class="tab on"><div class="card today" id="today"></div><div class="grid" id="kpis"></div><h3>Semana</h3><div class="week" id="week"></div></div>
+ <div id="t-treino" class="tab"><div id="treinos"></div></div>
+ <div id="t-dieta" class="tab">
+  <div class="grid2"><div class="card"><h3>Calculadora</h3>
+   <input id="c-peso" type="number" placeholder="Peso (kg)"><input id="c-alt" type="number" placeholder="Altura (cm)"><input id="c-idade" type="number" placeholder="Idade">
+   <select id="c-sexo"><option value="m">Masculino</option><option value="f">Feminino</option></select>
+   <select id="c-ativ"><option value="1.2">Sedentário</option><option value="1.375">Leve (1-3x/sem)</option><option value="1.55" selected>Moderado (3-5x)</option><option value="1.725">Intenso (6-7x)</option></select>
+   <select id="c-obj"><option value="-400">Emagrecer</option><option value="0">Manter</option><option value="400">Ganhar massa</option></select>
+   <button class="btn" id="calc">Calcular</button><div id="calcOut" class="out"></div></div>
+  <div class="card"><h3>Montar dieta</h3><select id="food"></select><input id="grams" type="number" placeholder="Gramas" value="100"><button class="btn" id="add">Adicionar</button>
+   <div class="bar"><i id="barfill"></i></div><div id="tot" class="out"></div><ul id="meal"></ul></div></div></div>
+ <div id="t-prog" class="tab"><div class="grid2"><div class="card"><h3>Registrar semana</h3>
+   <input id="g-sem" type="number" placeholder="Semana nº"><select id="g-ex"></select><input id="g-carga" type="number" placeholder="Carga (kg)"><input id="g-peso" type="number" placeholder="Peso corporal (kg)">
+   <button class="btn" id="save">Salvar</button><small>Os dados ficam salvos neste navegador.</small></div>
+  <div class="card"><h3>Evolução</h3><select id="g-view"></select><canvas id="chart" width="600" height="300"></canvas></div></div></div>
+</div></section>
+
+<!-- ADMIN -->
+<section id="admin" class="view"><div class="wrap wide">
+ <div class="adm-head"><div><small>PAINEL DO TREINADOR</small><h2>Olá, <em>Treinador</em> 💪</h2></div><div class="chip" id="clock"></div></div>
+ <p class="hint">👆 Clique em qualquer indicador para abrir os detalhes completos.</p>
+ <div id="akpi"></div><div id="asecs"></div>
+ <div class="sec"><div class="sh"><h3>🧑‍🤝‍🧑 Alunos</h3><span class="more" data-k="alunos">Ver todos →</span></div><input id="busca" placeholder="🔎 Buscar aluno ou plano..."><div id="alunos" class="stu"></div></div>
+ <div class="sec"><div class="sh"><h3>📅 Avaliações físicas agendadas</h3><span class="more" data-k="aval">Ver detalhes →</span></div><div style="overflow-x:auto"><table id="avals"></table></div></div>
+ <div class="sec"><div class="sh"><h3>💳 Planos e valores</h3></div><div class="grid3" id="planos"></div></div>
+</div></section>
+<section id="adetail" class="view"><div class="wrap wide"><button class="btn ghost" id="back">← Voltar ao painel</button><div id="adbody"></div></div></section>
+
+<footer><div><b>IRON COACH</b><p>Personal Trainer • CREF 000000-G/MG</p></div>
+ <div><p>📍 Sua cidade – MG</p><p>📱 (00) 00000-0000</p><p>✉️ contato@seuemail.com</p><p>📷 @seuinstagram</p></div></footer>
+<script src="app.js"></script></body></html>
