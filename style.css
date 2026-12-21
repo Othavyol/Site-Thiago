@@ -126,3 +126,17 @@ td button{background:#ffffff12;border:1px solid #333;color:#fff;border-radius:6p
 #adbody h2{margin-top:28px}#adbody table{margin-top:10px}#adbody h3{margin-top:34px}
 @media(max-width:1100px){#akpi{grid-template-columns:repeat(2,1fr)}.hero{flex-wrap:wrap}.chipcol{flex-direction:row;width:100%;margin:0 0 20px;justify-content:center;flex-wrap:wrap}}
 @media(max-width:800px){.split{grid-template-columns:1fr}.t5{grid-column:span 2}.hb{grid-template-columns:100px 1fr 44px}.tile b,.tile p{max-width:100%}}
+
+/* ===== V4: avaliações importadas (admin) ===== */
+.adm-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.imp-status{margin:16px 0}.imp-status small{display:block;margin-top:6px}
+.avc{cursor:pointer}#avBusca{max-width:360px;margin:14px 0 4px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px 14px}
+.fld{display:flex;flex-direction:column;font-size:13px;color:var(--m)}.fld.wide{grid-column:1/-1}.fld input,.fld select{margin:4px 0 0}
+.fld.miss input{border-color:#ffb400}
+.avisos{background:#ffb40014;border:1px solid #ffb40055;border-radius:12px;padding:14px 18px;margin:16px 0;color:#ffd27a}
+.avl{margin:8px 0 0 20px}.avl li{display:list-item;list-style:disc;border:0;padding:3px 0}
+.resumo{margin:16px 0;font-size:17px;line-height:1.8}.resumo p{color:#eee}
+#adbody p{line-height:1.7}#adbody textarea{resize:vertical}
+.raw{margin-top:18px}.raw summary{cursor:pointer;color:var(--m)}.raw textarea{font:12px/1.5 ui-monospace,monospace;margin-top:8px}
+.imp-btns{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}
