@@ -201,3 +201,528 @@ renderAdmin=function(){
  lst('');$('#busca').oninput=e=>lst(e.target.value.toLowerCase());avTable();
  $('#planos').innerHTML=[['Consultoria Online','R$ 149/mês','Treino + suporte WhatsApp','3 alunos'],['Montagem de Dieta','R$ 89','Plano alimentar personalizado','2 alunos'],['🏆 Consultoria Plus','R$ 219/mês','Treino + dieta + avaliações • Campeão de vendas','3 alunos']].map(p=>`<div class="card"><b>${p[0]}</b><div class="big" style="font-size:30px;font-weight:900;color:var(--r2)">${p[1]}</div><p>${p[2]}</p><span class="tag">${p[3]}</span></div>`).join('')};
 enter();
+/* avaliacoes.js — importar avaliação física (PDF ou foto) no painel do treinador.
+   Tudo roda no navegador: o arquivo NÃO é enviado para nenhum servidor.
+   Fluxo: arquivo -> OCR (Tesseract.js) -> leitura dos campos -> tela de conferência -> salvar -> texto no painel.
+   Carregue DEPOIS do app.js. */
+(function () {
+'use strict';
+
+/* =====================================================================
+   1) LEITURA DO TEXTO  (sem DOM — pode ser testado no Node)
+   ===================================================================== */
+const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const toNum = v => { if (v == null || v === '') return null; const n = parseFloat(String(v).replace(/\s/g, '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
+const arred = (n, d) => { const k = Math.pow(10, d); return Math.round(n * k) / k; };
+const faixa = (n, a, b) => (n != null && n >= a && n <= b) ? n : null;
+const fm = n => n == null ? '—' : Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+const N = '(\\d{1,3}(?:[.,]\\d{1,2})?)';
+
+// [chave, rótulo, trecho de regex do rótulo (texto sem acento, minúsculo)]
+const MEDIDAS = [
+  ['torax', 'Tórax', 't.rax'],
+  ['cintura', 'Cintura', 'cintura'],
+  ['abdomen', 'Abdômen', 'abd.men'],
+  ['quadril', 'Quadril', 'quadril'],
+  ['bracoDirRel', 'Braço direito relaxado', 'bra.{1,2}o[ \\t]+d\\w*[ \\t]+relax\\w*'],
+  ['bracoDirCon', 'Braço direito contraído', 'bra.{1,2}o[ \\t]+d\\w*[ \\t]+contr\\w*'],
+  ['bracoEsqRel', 'Braço esquerdo relaxado', 'bra.{1,2}o[ \\t]+e\\w*[ \\t]+relax\\w*'],
+  ['bracoEsqCon', 'Braço esquerdo contraído', 'bra.{1,2}o[ \\t]+e\\w*[ \\t]+contr\\w*'],
+  ['coxaDir', 'Coxa direita', 'coxa[ \\t]+d\\w*'],
+  ['coxaEsq', 'Coxa esquerda', 'coxa[ \\t]+e\\w*'],
+  ['panturrilhaDir', 'Panturrilha direita', 'pantur\\w*[ \\t]+d\\w*'],
+  ['panturrilhaEsq', 'Panturrilha esquerda', 'pantur\\w*[ \\t]+e\\w*']
+];
+
+function primeiro(fontes, regexes) {
+  for (const f of fontes) {
+    if (!f) continue;
+    for (const re of regexes) { const m = f.match(re); if (m) return m[1]; }
+  }
+  return null;
+}
+
+function limpaNome(s) {
+  return s.replace(/[,;]?\s*\d{1,3}\s*anos.*$/i, '').replace(/[^\p{L}' .-]/gu, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^(?:\S\s+)+/, '').replace(/(?:\s+\S)+$/, '');       // tira "letras soltas" (lixo do OCR) no começo e no fim
+}
+const nomeOk = n => n.split(' ').filter(w => w.replace(/[^\p{L}]/gu, '').length >= 3).length >= 2;
+function acharNome(text) {
+  const linhas = text.split('\n').map(l => l.trim());
+  for (const l of linhas) {                                   // modelo "ficha": Nome: Fulana, 20 anos (pode ter lixo antes)
+    const m = l.match(/\bnome\s*[:;\-]\s*(.+)$/i);
+    if (m) { const n = limpaNome(m[1]); if (nomeOk(n)) return n; }
+  }
+  const i = linhas.findIndex(l => /avalia.{0,3}o\s*f.{0,2}sica/i.test(l));   // modelo "infográfico": logo abaixo do título
+  if (i >= 0) {
+    for (let k = i + 1; k < Math.min(linhas.length, i + 6); k++) {
+      const l = linhas[k];
+      if (!l) continue;
+      if (/\d|:/.test(l)) break;
+      const n = limpaNome(l);
+      if (nomeOk(n)) return n;
+    }
+  }
+  const k = linhas.findIndex(l => /\bsexo\s*[:;]/i.test(l));            // fallback: nome logo acima da linha "Sexo: ..."
+  for (let j = k - 1; k > 0 && j >= Math.max(0, k - 4); j--) {
+    if (!linhas[j] || /\d|:/.test(linhas[j])) continue;
+    const n = limpaNome(linhas[j]);
+    if (nomeOk(n)) return n;
+  }
+  return '';
+}
+
+/* --- colunas "Informações importantes" e "Observações" (usa a posição das palavras) --- */
+const lixo = t => !/[\p{L}\d]/u.test(t) || (t.length <= 2 && /[^\p{L}\d]/u.test(t)) || /^[vVzZ]$/.test(t);
+
+function agruparLinhas(words) {
+  const ws = words.filter(w => w.text && w.text.trim());
+  if (!ws.length) return { L: [], mh: 20 };
+  const alt = ws.map(w => w.bbox.y1 - w.bbox.y0).sort((a, b) => a - b);
+  const mh = alt[alt.length >> 1] || 20;
+  ws.sort((a, b) => (a.bbox.y0 + a.bbox.y1) - (b.bbox.y0 + b.bbox.y1));
+  const L = [];
+  for (const w of ws) {
+    const cy = (w.bbox.y0 + w.bbox.y1) / 2, u = L[L.length - 1];
+    if (u && Math.abs(cy - u.cy) < mh * 0.6) { u.w.push(w); u.cy = (u.cy * (u.w.length - 1) + cy) / u.w.length; u.y1 = Math.max(u.y1, w.bbox.y1); }
+    else L.push({ cy, w: [w], y0: w.bbox.y0, y1: w.bbox.y1 });
+  }
+  L.forEach(l => { l.w.sort((a, b) => a.bbox.x0 - b.bbox.x0); l.toks = l.w.map(w => w.text); });
+  return { L, mh };
+}
+function blocoTexto(words) {
+  const { L, mh } = agruparLinhas(words);
+  const bruto = [];
+  let ant = null;
+  for (const l of L) {
+    if (ant && l.y0 - ant.y1 > mh * 2.2) break;                 // salto grande = acabou o cartão (rodapé)
+    ant = l;
+    const t = l.toks.slice();
+    while (t.length && lixo(t[0])) t.shift();                   // tira o "ícone" lido como letra
+    const s = t.join(' ').trim();
+    if (/\p{L}{3}/u.test(s)) bruto.push(s);
+  }
+  const par = [];
+  for (const s of bruto) { if (par.length && /^\p{Ll}/u.test(s)) par[par.length - 1] += ' ' + s; else par.push(s); }
+  let marcar = false;
+  return par.map(s => { const r = marcar ? '• ' + s : s; if (/recomenda/i.test(s)) marcar = true; return r; }).join('\n');
+}
+function colunas(ocr) {
+  const W = (ocr.words || []).filter(w => w.conf == null || w.conf >= 35);
+  const out = { obs: '', info: '' };
+  if (!W.length) return out;
+  const largura = ocr.width || Math.max(...W.map(w => w.bbox.x1));
+  const achar = re => W.find(w => re.test(norm(w.text)));
+  const hObs = achar(/^observa/), hInf = achar(/^informa/);
+  if (!hObs) return out;
+  const corte = hObs.bbox.x0 - 0.07 * largura;
+  out.obs = blocoTexto(W.filter(w => w.bbox.y0 > hObs.bbox.y1 - 2 && w.bbox.x0 >= corte));
+  if (hInf) {
+    out.info = blocoTexto(W.filter(w => w.bbox.y0 > hInf.bbox.y1 - 2 && (w.bbox.x0 + w.bbox.x1) / 2 < corte && (w.bbox.x0 + w.bbox.x1) / 2 > hInf.bbox.x0 - 0.1 * largura));
+  }
+  return out;
+}
+
+/* dobras cutâneas (mm) a partir de texto normalizado (sem acento, minúsculo) */
+function lerDobras(t) {
+  const un = '\\s*m[mnr]{1,2}';
+  const dob = re => faixa(toNum(primeiro([t], [new RegExp(re + '[ \\t]*[:;|]?\\s*' + N + un)])), 2, 80);
+  return {
+    triceps: dob('tr.ceps'), suprailiaca: dob('supra\\W{0,2}\\s*il\\w*'), coxa: dob('\\bcoxa'),
+    soma: faixa(toNum(primeiro([t], [new RegExp('\\bdas\\s+dobras[ \\t]*[:;|]?\\s*' + N + un)])), 3, 300)
+  };
+}
+/* retângulo da tabela de dobras, achado a partir do título "Dobras Cutâneas" (para reler só essa região) */
+function regiaoDobras(ocr) {
+  const W = (ocr.words || []).filter(w => /^dobras/.test(norm(w.text)));
+  if (!W.length || !ocr.width || !ocr.height) return null;
+  const h = W.reduce((m, w) => w.bbox.y0 < m.bbox.y0 ? w : m);
+  const left = Math.max(0, Math.round(h.bbox.x0 - 0.03 * ocr.width)), top = Math.max(0, Math.round(h.bbox.y0 - 0.005 * ocr.height));
+  return { left, top, width: Math.min(Math.round(0.46 * ocr.width), ocr.width - left), height: Math.min(Math.round(0.2 * ocr.height), ocr.height - top) };
+}
+
+/* --- leitura principal: recebe {text, words, width} de UMA página --- */
+function lerAvaliacao(ocr) {
+  const text = ocr.text || '';
+  const t = norm(text);
+  const col = colunas(ocr);
+  const obsT = norm(col.obs), infT = norm(col.info);
+  const a = {
+    nome: acharNome(text), idade: null, sexo: '', altura: null, peso: null,
+    imc: null, gordura: null, massaGorda: null, massaLivre: null,
+    dobras: { triceps: null, suprailiaca: null, coxa: null, soma: null, protocolo: '' },
+    medidas: {}, obs: col.obs, info: col.info, avisos: [], texto: text
+  };
+
+  // dados básicos
+  a.idade = faixa(toNum(primeiro([t], [/idade\s*[:;]?\s*(\d{1,3})/, /(\d{1,3})\s*anos/])), 1, 120);
+  const sx = primeiro([t], [/sexo\s*[:;]?\s*(feminino|masculino)/]);
+  a.sexo = sx ? (sx === 'feminino' ? 'Feminino' : 'Masculino') : '';
+  const alt = t.match(/altura\s*[:;]?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*(cm|m)?\b/);
+  if (alt) { let h = toNum(alt[1]); if (h != null && (h > 3 || alt[2] === 'cm')) h = h / 100; a.altura = faixa(h != null ? arred(h, 2) : null, 0.5, 2.6); }
+  let virgulas = 0;
+  const dec = (v, max) => { if (v != null && v > max && v < 1000 && v / 10 <= max) { virgulas++; return v / 10; } return v; };   // OCR às vezes perde a vírgula
+  a.peso = faixa(dec(toNum(primeiro([t], [new RegExp('\\bpeso\\s*[:;]?\\s*(\\d{2,3}(?:[.,]\\d{1,2})?)\\s*kg')])), 400), 20, 400);
+
+  // circunferências (cm). Aceita "cm" lido como "em", "cn" etc. (a unidade nem é exigida)
+  for (const [k, , rot] of MEDIDAS) {
+    const v = faixa(dec(toNum(primeiro([t], [new RegExp(rot + '[ \\t]*[:;.\\-]?[ \\t]*' + N)])), 250), 10, 250);
+    if (v != null) a.medidas[k] = v;
+  }
+
+  // dobras cutâneas (mm)
+  Object.assign(a.dobras, lerDobras(t));
+  const prot = primeiro([norm(col.info) ? col.info : '', text], [/protocolo\s+utilizado\s*[:;]?\s*([^\n]+)/i]);
+  const jp = text.match(/jackson\s*(?:&|e)?\s*pollock(?:\s*\(\s*\d\s*dobras\s*\))?/i);
+  a.dobras.protocolo = prot ? prot.replace(/(\(\s*\d\s*dobras\s*\)).*$/i, '$1').trim() : (jp ? jp[0].replace(/\s+/g, ' ').trim() : '');
+
+  // composição corporal
+  a.gordura = faixa(toNum(primeiro([obsT, t], [
+    /gordura\s+estimad\w*[^\d\n]{0,40}?(\d{1,2}[.,]\d{1,2})\s*%/,       // caixa grande
+    /gordura\s+estimad\w*\s+de\s+(\d{1,2}[.,]\d{1,2})\s*%/,              // frase das observações
+    /\(\s*(\d{1,2}[.,]\d{1,2})\s*%\s*do\s*peso/                          // "(32,5% do peso)" = massa gorda
+  ])), 3, 70);
+  a.imc = faixa(toNum(primeiro([obsT, t], [/\bimc\s+de\s+(\d{2}[.,]\d{1,2})/, /\bimc[^\d\n]{0,25}(\d{2}[.,]\d{1,2})/])), 10, 70);
+  const mm = t.match(/massa\s+gorda[^\n]*\n+[^\n]*?\b(\d{1,3}[.,]\d)\s*kg[^\d\n]*?(\d{1,3}[.,]\d)\s*kg/);
+  if (mm) { a.massaGorda = toNum(mm[1]); a.massaLivre = toNum(mm[2]); }
+  else {
+    const xs = [...t.matchAll(/[≈=~]\s*(\d{1,3}[.,]\d)\s*kg/g)].map(m => toNum(m[1]));
+    if (xs.length >= 2) { a.massaGorda = xs[0]; a.massaLivre = xs[1]; }
+  }
+
+  // conferências e preenchimentos calculados
+  const d = a.dobras;
+  const tres = [d.triceps, d.suprailiaca, d.coxa], faltam = tres.filter(x => x == null).length;
+  if (d.soma != null && faltam === 1) {                      // 3 dos 4 números lidos -> calcula o que faltou
+    const f = faixa(d.soma - tres.filter(x => x != null).reduce((x, y) => x + y, 0), 2, 80);
+    if (f != null) {
+      const nome = d.triceps == null ? 'triceps' : d.suprailiaca == null ? 'suprailiaca' : 'coxa';
+      d[nome] = f; a.avisos.push('A dobra ' + (nome === 'triceps' ? 'do tríceps' : nome === 'suprailiaca' ? 'supra-ilíaca' : 'da coxa') + ' (' + f + ' mm) foi calculada a partir da soma. Confira.');
+    }
+  }
+  if (d.soma == null && d.triceps != null && d.suprailiaca != null && d.coxa != null) { d.soma = d.triceps + d.suprailiaca + d.coxa; a.avisos.push('Soma das dobras calculada (' + d.triceps + ' + ' + d.suprailiaca + ' + ' + d.coxa + ').'); }
+  if (d.soma != null && d.triceps != null && d.suprailiaca != null && d.coxa != null && Math.abs(d.triceps + d.suprailiaca + d.coxa - d.soma) > 1)
+    a.avisos.push('A soma das dobras lida (' + d.soma + ' mm) não bate com tríceps + supra-ilíaca + coxa (' + (d.triceps + d.suprailiaca + d.coxa) + ' mm). Confira os valores.');
+  const imcCalc = (a.peso && a.altura) ? arred(a.peso / (a.altura * a.altura), 2) : null;
+  if (a.imc == null && imcCalc != null) { a.imc = imcCalc; a.avisos.push('IMC calculado a partir de peso e altura.'); }
+  else if (a.imc != null && imcCalc != null && Math.abs(a.imc - imcCalc) > 0.3)
+    a.avisos.push('O IMC lido (' + fm(a.imc) + ') difere do calculado por peso e altura (' + fm(imcCalc) + '). Confira peso, altura e IMC.');
+  if (a.gordura != null && a.peso != null && a.massaGorda == null) {
+    a.massaGorda = arred(a.peso * a.gordura / 100, 1); a.massaLivre = arred(a.peso - a.massaGorda, 1);
+    a.avisos.push('Massa gorda e massa livre calculadas a partir do peso e do % de gordura.');
+  } else if (a.massaGorda != null && a.massaLivre != null && a.peso != null && Math.abs(a.massaGorda + a.massaLivre - a.peso) > 0.6)
+    a.avisos.push('Massa gorda + massa livre (' + fm(arred(a.massaGorda + a.massaLivre, 1)) + ' kg) não bate com o peso (' + fm(a.peso) + ' kg). Confira.');
+
+  if (virgulas) a.avisos.push('Alguns números foram lidos sem a vírgula e ajustados (ex.: 598 → 59,8). Confira peso e medidas.');
+  const achou = a.nome || a.peso || a.altura || a.gordura != null || Object.keys(a.medidas).length || d.triceps != null;
+  if (!achou) a.avisos.push('Não reconheci dados de avaliação neste arquivo. Tente um PDF/foto mais nítido ou preencha manualmente.');
+  return a;
+}
+
+/* junta dois resultados (ex.: ficha de medidas + infográfico do mesmo aluno): o novo preenche/atualiza o antigo */
+function juntar(a, b) {
+  const pick = (x, y) => (y !== null && y !== undefined && y !== '') ? y : x;
+  const r = Object.assign({}, a);
+  ['nome', 'idade', 'sexo', 'altura', 'peso', 'imc', 'gordura', 'massaGorda', 'massaLivre', 'obs', 'info'].forEach(k => { r[k] = pick(a[k], b[k]); });
+  r.dobras = {}; ['triceps', 'suprailiaca', 'coxa', 'soma', 'protocolo'].forEach(k => { r.dobras[k] = pick((a.dobras || {})[k], (b.dobras || {})[k]); });
+  r.medidas = Object.assign({}, a.medidas || {}, b.medidas || {});
+  r.avisos = (b.avisos || []).slice();
+  r.texto = [a.texto, b.texto].filter(Boolean).join('\n\n----- próximo arquivo -----\n\n');
+  r.arquivos = (a.arquivos || []).concat(b.arquivos || []);
+  return r;
+}
+
+/* texto corrido que "reescreve" a avaliação */
+function resumo(a) {
+  const p = [], d = a.dobras || {}, m = a.medidas || {};
+  let s = a.nome || 'Aluno(a)';
+  if (a.idade) s += ', ' + a.idade + ' anos';
+  if (a.sexo) s += ' (' + a.sexo.toLowerCase() + ')';
+  const corpo = [];
+  if (a.altura != null) corpo.push(fm(a.altura) + ' m de altura');
+  if (a.peso != null) corpo.push(fm(a.peso) + ' kg');
+  if (corpo.length) s += ', ' + corpo.join(' e ');
+  if (a.imc != null) s += ' (IMC ' + fm(a.imc) + ')';
+  p.push(s + '.');
+  if (a.gordura != null) {
+    let g = 'Percentual de gordura estimado de ' + fm(a.gordura) + '%';
+    const x = [];
+    if (a.massaGorda != null) x.push('≈ ' + fm(a.massaGorda) + ' kg de massa gorda');
+    if (a.massaLivre != null) x.push('≈ ' + fm(a.massaLivre) + ' kg de massa livre de gordura');
+    if (x.length) g += ' (' + x.join(' e ') + ')';
+    if (d.protocolo) g += ', pelo protocolo ' + d.protocolo;
+    p.push(g + '.');
+  }
+  const dd = [['tríceps', d.triceps], ['supra-ilíaca', d.suprailiaca], ['coxa', d.coxa]].filter(x => x[1] != null).map(x => x[0] + ' ' + fm(x[1]) + ' mm');
+  if (dd.length) p.push('Dobras cutâneas: ' + dd.join(', ') + (d.soma != null ? ' (soma ' + fm(d.soma) + ' mm)' : '') + '.');
+  const cc = [['tórax', m.torax], ['cintura', m.cintura], ['abdômen', m.abdomen], ['quadril', m.quadril]].filter(x => x[1] != null).map(x => x[0] + ' ' + fm(x[1]) + ' cm');
+  if (cc.length) p.push('Circunferências: ' + cc.join(', ') + '.');
+  return p.join(' ');
+}
+
+/* nota de qualidade da leitura: decide se vale tentar de novo com outra imagem */
+function qualidade(r) {
+  const med = Object.keys(r.medidas).length, d = r.dobras;
+  const nd = [d.triceps, d.suprailiaca, d.coxa].filter(x => x != null).length;
+  const score = (r.nome ? 2 : 0) + (r.peso ? 2 : 0) + (r.altura ? 1 : 0) + (r.idade ? 1 : 0) + (r.sexo ? 1 : 0) + med + nd * 2 + (r.gordura != null ? 2 : 0) + (r.obs ? 2 : 0) - r.avisos.filter(x => /sem a vírgula/.test(x)).length;
+  const ok = !!(r.nome && r.peso && r.altura && (med >= 10 || (nd === 3 && r.gordura != null)));
+  return { ok, score };
+}
+/* cinza + contraste (+ nitidez): ajuda o OCR em imagens de baixa resolução. Funciona em qualquer <canvas> */
+function preparar(c, nitidez) {
+  const x = c.getContext('2d'), W = c.width, H = c.height, im = x.getImageData(0, 0, W, H), d = im.data, h = new Uint32Array(256);
+  for (let i = 0; i < d.length; i += 4) { const g = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0; d[i] = g; h[g]++; }
+  const tot = W * H; let lo = 0, hi = 255, acc = 0;
+  for (let i = 0; i < 256; i++) { acc += h[i]; if (acc > tot * 0.01) { lo = i; break; } }
+  acc = 0; for (let i = 255; i >= 0; i--) { acc += h[i]; if (acc > tot * 0.01) { hi = i; break; } }
+  const k = 255 / Math.max(1, hi - lo);
+  for (let i = 0; i < d.length; i += 4) { const g = Math.max(0, Math.min(255, (d[i] - lo) * k)); d[i] = d[i + 1] = d[i + 2] = g; d[i + 3] = 255; }
+  if (nitidez) {
+    const src = new Uint8ClampedArray(d);
+    for (let y = 1; y < H - 1; y++) for (let xx = 1; xx < W - 1; xx++) {
+      const i = (y * W + xx) * 4, v = 5 * src[i] - src[i - 4] - src[i + 4] - src[i - W * 4] - src[i + W * 4];
+      d[i] = d[i + 1] = d[i + 2] = Math.max(0, Math.min(255, v));
+    }
+  }
+  x.putImageData(im, 0, 0);
+}
+
+/* lê UMA página: tenta algumas qualidades de imagem até a leitura vir completa.
+   renderizar(alturaPx) -> canvas ;  ocrFn(canvas, retângulo?) -> {text, words} ;  onTent(i, total) opcional */
+const TENTATIVAS = [[2400, false, false], [3300, true, false], [1700, true, true]];   // [altura px, cinza+contraste, nitidez]
+async function lerPagina(renderizar, ocrFn, onTent) {
+  const tent = [];
+  for (let i = 0; i < TENTATIVAS.length; i++) {
+    const [alt, prep, nit] = TENTATIVAS[i];
+    if (onTent) onTent(i, TENTATIVAS.length);
+    const c = await renderizar(alt);
+    if (prep) preparar(c, nit);
+    let ocr = await ocrFn(c); ocr.width = c.width; ocr.height = c.height;
+    let r = lerAvaliacao(ocr);
+    const d = r.dobras;
+    if ([d.triceps, d.suprailiaca, d.coxa, d.soma].some(x => x == null)) {            // tabela de dobras incompleta -> relê só a tabela
+      const reg = regiaoDobras(ocr);
+      if (reg) { const t2 = await ocrFn(c, reg); ocr = Object.assign({}, ocr, { text: t2.text + '\n' + ocr.text }); r = lerAvaliacao(ocr); }
+    }
+    const q = qualidade(r); tent.push({ ocr, q });
+    if (q.ok) break;
+  }
+  tent.sort((a, b) => b.q.score - a.q.score);
+  const best = Object.assign({}, tent[0].ocr);
+  if (!tent[0].q.ok && tent.length > 1) best.text += '\n' + tent.slice(1).map(t => t.ocr.text).join('\n');   // junta o que as outras tentativas leram
+  return best;
+}
+
+const API = { lerAvaliacao, lerPagina, lerDobras, regiaoDobras, juntar, resumo, qualidade, preparar, MEDIDAS, norm, toNum, fm };
+if (typeof module !== 'undefined' && module.exports) { module.exports = API; }
+if (typeof document === 'undefined') return;
+
+/* =====================================================================
+   2) LEITURA DO ARQUIVO NO NAVEGADOR (PDF -> imagem -> OCR)
+   ===================================================================== */
+const LIBS = {
+  pdf:    { url: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', sri: 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e' },
+  worker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js',
+  tess:   { url: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js', sri: 'sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F' }
+};
+function carregar(lib) {                       // só baixa quando o treinador importa o primeiro arquivo
+  if (lib.p) return lib.p;
+  lib.p = new Promise((ok, err) => {
+    const s = document.createElement('script');
+    s.src = lib.url; s.integrity = lib.sri; s.crossOrigin = 'anonymous';
+    s.onload = ok; s.onerror = () => { lib.p = null; err(new Error('Não foi possível carregar o leitor de arquivos. Verifique a internet e tente de novo.')); };
+    document.head.appendChild(s);
+  });
+  return lib.p;
+}
+// devolve [{render(alturaPx) -> canvas}] — uma entrada por página
+async function fontes(file) {
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+    await carregar(LIBS.pdf);
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = LIBS.worker;
+    const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const out = [];
+    for (let i = 1; i <= Math.min(doc.numPages, 3); i++) {
+      const pg = await doc.getPage(i), v0 = pg.getViewport({ scale: 1 });
+      out.push({ render: async alt => {
+        const vp = pg.getViewport({ scale: alt / Math.max(v0.width, v0.height) });
+        const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+        await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        return c;
+      } });
+    }
+    return out;
+  }
+  if (/^image\//.test(file.type)) {
+    const bmp = await createImageBitmap(file);
+    return [{ render: async alt => {
+      const k = alt / Math.max(bmp.width, bmp.height);
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      return c;
+    } }];
+  }
+  throw new Error('Formato não suportado. Envie um PDF ou uma foto (JPG/PNG).');
+}
+// devolve [{text, words, width, height}] — uma entrada por página
+API.lerArquivo = async function (file, onProg) {
+  onProg('Abrindo o arquivo…', 0.05);
+  const pgs = await fontes(file);
+  onProg('Carregando o leitor de texto (na primeira vez demora um pouco)…', 0.15);
+  await carregar(LIBS.tess);
+  const worker = await window.Tesseract.createWorker('por', 1);
+  const ocrFn = async (canvas, rect) => {
+    await worker.setParameters({ tessedit_pageseg_mode: rect ? '6' : '3' });
+    const { data } = await worker.recognize(canvas, rect ? { rectangle: rect } : {});
+    return { text: data.text, words: (data.words || []).map(w => ({ text: w.text, conf: w.confidence, bbox: w.bbox })) };
+  };
+  try {
+    const res = [];
+    for (let p = 0; p < pgs.length; p++) {
+      res.push(await lerPagina(pgs[p].render, ocrFn, (i, n) => onProg('Lendo a página ' + (p + 1) + ' de ' + pgs.length + (i ? ' (tentando uma leitura mais precisa…)' : '…'), 0.2 + 0.78 * ((p + i / n) / pgs.length))));
+    }
+    return res;
+  } finally { await worker.terminate(); }
+};
+window.IronAval = API;   // permite chamar/ajustar a leitura pelo console
+const AV_KEY = 'iron_avaliacoes';
+const avLer = () => { try { return JSON.parse(localStorage.getItem(AV_KEY) || '[]'); } catch (e) { return []; } };
+const avGravar = l => { try { localStorage.setItem(AV_KEY, JSON.stringify(l)); return true; } catch (e) { return false; } };
+const ehAdmin = () => typeof CURRENT !== 'undefined' && CURRENT && CURRENT.role === 'admin';
+const dataBR = iso => /^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.split('-').reverse().join('/') : '—';
+const hojeISO = () => new Date().toLocaleDateString('sv-SE');
+const idNovo = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const getP = (o, p) => p.split('.').reduce((x, k) => x == null ? x : x[k], o);
+const setP = (o, p, v) => { const ks = p.split('.'); const u = ks.pop(); let x = o; ks.forEach(k => { x = x[k] = x[k] || {}; }); x[u] = v; };
+
+function listarAv() {
+  const box = $('#avList'); if (!box || !ehAdmin()) return;
+  const q = norm(($('#avBusca') || {}).value || '');
+  const l = avLer().filter(a => norm(a.nome).includes(q)).sort((a, b) => (b.data || '').localeCompare(a.data || '') || (b.criado || 0) - (a.criado || 0));
+  box.innerHTML = l.length ? l.map(a => {
+    const bits = [a.peso != null ? fm(a.peso) + ' kg' : null, a.gordura != null ? fm(a.gordura) + '% de gordura' : null, a.imc != null ? 'IMC ' + fm(a.imc) : null].filter(Boolean).join(' • ');
+    return '<div class="s avc" data-av="' + esc(a.id) + '"><div class="top"><div class="av">' + esc((a.nome || '?')[0].toUpperCase()) + '</div><div><b>' + esc(a.nome) + '</b><small>Avaliação de ' + dataBR(a.data) + '</small></div></div><small style="margin-top:10px">' + esc(bits || 'Sem números') + '</small></div>';
+  }).join('') : '<p class="hint">Nenhuma avaliação importada ainda. Clique em “Importar PDF” para começar.</p>';
+}
+
+function status(msg, p, erro) {
+  const box = $('#impStatus'); if (!box) return;
+  box.hidden = false; $('#impMsg').textContent = msg; $('#impMsg').style.color = erro ? '#ff6a60' : '';
+  $('#impBar').style.width = Math.round((p || 0) * 100) + '%';
+}
+
+let ocupado = false;
+async function importar(file) {
+  if (!ehAdmin() || ocupado) return;
+  if (file.size > 15 * 1024 * 1024) return status('Arquivo muito grande (limite de 15 MB).', 0, true);
+  ocupado = true; $('#impBtn').disabled = $('#impTop').disabled = true;
+  try {
+    const pags = await API.lerArquivo(file, status);
+    let dados = null;
+    pags.forEach(p => { const r = lerAvaliacao(p); dados = dados ? juntar(dados, r) : r; });
+    dados.arquivos = [file.name];
+    dados.data = hojeISO();
+    const ex = avLer().find(x => norm(x.nome) === norm(dados.nome) && dados.nome && x.data === dados.data);
+    let draft = dados, junto = false;
+    if (ex) { draft = juntar(ex, dados); draft.id = ex.id; draft.criado = ex.criado; draft.data = ex.data; draft.avisos = dados.avisos; junto = true; }
+    status('Leitura concluída. Confira os dados abaixo.', 1);
+    formulario(draft, junto ? 'Já existe uma avaliação de ' + esc(draft.nome) + ' de hoje. Os dados deste arquivo foram juntados a ela.' : '');
+  } catch (e) {
+    status(e && e.message ? e.message : 'Não foi possível ler o arquivo.', 0, true);
+  } finally { ocupado = false; $('#impBtn').disabled = $('#impTop').disabled = false; }
+}
+const GRUPOS = [
+  ['Dados do aluno', [['nome', 'Nome', 'wide'], ['data', 'Data da avaliação', 'date'], ['idade', 'Idade'], ['sexo', 'Sexo', 'sexo'], ['altura', 'Altura (m)'], ['peso', 'Peso (kg)']]],
+  ['Composição corporal', [['gordura', '% de gordura'], ['imc', 'IMC'], ['massaGorda', 'Massa gorda (kg)'], ['massaLivre', 'Massa livre de gordura (kg)']]],
+  ['Dobras cutâneas', [['dobras.triceps', 'Tríceps (mm)'], ['dobras.suprailiaca', 'Supra-ilíaca (mm)'], ['dobras.coxa', 'Coxa (mm)'], ['dobras.soma', 'Soma das dobras (mm)'], ['dobras.protocolo', 'Protocolo', 'wide txt']]],
+  ['Circunferências', MEDIDAS.map(m => ['medidas.' + m[0], m[1] + ' (cm)'])]
+];
+const TEXTOS = ['nome', 'data', 'sexo', 'dobras.protocolo'];
+function campoHTML(av, [p, rot, tipo]) {
+  tipo = tipo || '';
+  let v = getP(av, p); v = v == null ? '' : String(v).replace('.', ',');
+  if (p === 'data') v = av.data || hojeISO();
+  const falta = ['nome', 'altura', 'peso'].includes(p) && !v ? ' miss' : '';
+  const ctl = tipo.includes('sexo')
+    ? '<select data-f="sexo">' + ['', 'Feminino', 'Masculino'].map(o => '<option' + (o === av.sexo ? ' selected' : '') + '>' + o + '</option>').join('') + '</select>'
+    : '<input data-f="' + p + '" value="' + esc(v) + '"' + (tipo.includes('date') ? ' type="date"' : ' inputmode="' + (tipo.includes('txt') || p === 'nome' ? 'text' : 'decimal') + '"') + ' autocomplete="off">';
+  return '<label class="fld' + (tipo.includes('wide') ? ' wide' : '') + falta + '"><span>' + rot + '</span>' + ctl + '</label>';
+}
+function formulario(av, aviso) {
+  const avisos = (av.avisos || []).slice(); if (aviso) avisos.unshift(aviso);
+  $('#adbody').innerHTML =
+    '<h2>📋 Conferir <em>avaliação</em></h2>' +
+    '<p class="hint">O site leu o arquivo e preencheu os campos abaixo. <b>Confira com o PDF original</b> — a leitura automática pode errar números. Campos em branco não estavam neste arquivo.</p>' +
+    (avisos.length ? '<div class="avisos"><b>Atenção</b><ul class="avl">' + avisos.map(x => '<li>' + (x === aviso ? x : esc(x)) + '</li>').join('') + '</ul></div>' : '') +
+    '<form id="avForm" autocomplete="off">' +
+    GRUPOS.map(g => '<h3>' + g[0] + '</h3><div class="fgrid">' + g[1].map(c => campoHTML(av, c)).join('') + '</div>').join('') +
+    '<h3>Observações</h3><textarea data-f="obs" rows="6" placeholder="Observações e recomendações">' + esc(av.obs || '') + '</textarea>' +
+    '<h3>Informações do avaliador</h3><textarea data-f="info" rows="3">' + esc(av.info || '') + '</textarea>' +
+    '<details class="raw"><summary>Ver texto lido do arquivo</summary><textarea readonly rows="10">' + esc(av.texto || '') + '</textarea></details>' +
+    '<div class="imp-btns"><button class="btn" type="submit">Salvar avaliação</button><button class="btn ghost" type="button" id="avCancel">Cancelar</button></div>' +
+    '<small id="avErr" style="color:#ff6a60"></small></form>';
+  show('adetail');
+  $('#avCancel').onclick = () => show('admin');
+  $('#avForm').onsubmit = e => {
+    e.preventDefault();
+    const n = Object.assign({}, av, { dobras: {}, medidas: {} });
+    $$('#avForm [data-f]').forEach(el => {
+      const p = el.dataset.f, bruto = el.value.trim();
+      setP(n, p, (['obs', 'info'].includes(p) || TEXTOS.includes(p)) ? bruto : toNum(bruto));
+    });
+    delete n.avisos;
+    if (!n.nome || n.nome.length < 2) return ($('#avErr').textContent = 'Informe o nome do aluno.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(n.data || '')) return ($('#avErr').textContent = 'Informe a data da avaliação.');
+    n.id = n.id || idNovo(); n.criado = n.criado || Date.now();
+    const l = avLer(), i = l.findIndex(x => x.id === n.id);
+    if (i >= 0) l[i] = n; else l.push(n);
+    if (!avGravar(l)) return ($('#avErr').textContent = 'Não foi possível salvar neste navegador (armazenamento cheio ou bloqueado).');
+    listarAv(); status('Avaliação de ' + n.nome + ' salva.', 1); show('admin');
+    setTimeout(() => { const s = $('#avSec'); if (s) s.scrollIntoView({ behavior: 'smooth' }); }, 200);
+  };
+}
+function blocoObs(s) {
+  if (!s) return '<p class="hint">—</p>';
+  const L = s.split('\n').filter(Boolean), out = []; let ul = [];
+  const fecha = () => { if (ul.length) { out.push('<ul class="avl">' + ul.join('') + '</ul>'); ul = []; } };
+  L.forEach(l => { if (l.startsWith('• ')) ul.push('<li>' + esc(l.slice(2)) + '</li>'); else { fecha(); out.push('<p>' + esc(l) + '</p>'); } });
+  fecha(); return out.join('');
+}
+function detalhe(id) {
+  const a = avLer().find(x => x.id === id); if (!a) return;
+  const m = a.medidas || {}, d = a.dobras || {}, cm = v => v == null ? '—' : fm(v) + ' cm';
+  const par = (r, dk, ek) => (m[dk] != null || m[ek] != null) ? '<tr><td>' + r + '</td><td>' + cm(m[dk]) + '</td><td>' + cm(m[ek]) + '</td></tr>' : '';
+  const uni = (r, k) => m[k] != null ? '<tr><td>' + r + '</td><td colspan="2">' + cm(m[k]) + '</td></tr>' : '';
+  const medRows = uni('Tórax', 'torax') + uni('Cintura', 'cintura') + uni('Abdômen', 'abdomen') + uni('Quadril', 'quadril') +
+    par('Braço relaxado', 'bracoDirRel', 'bracoEsqRel') + par('Braço contraído', 'bracoDirCon', 'bracoEsqCon') + par('Coxa', 'coxaDir', 'coxaEsq') + par('Panturrilha', 'panturrilhaDir', 'panturrilhaEsq');
+  const dobRows = [['Tríceps', d.triceps], ['Supra-ilíaca', d.suprailiaca], ['Coxa', d.coxa], ['Soma das dobras', d.soma]].filter(x => x[1] != null).map(x => '<tr><td>' + x[0] + '</td><td>' + fm(x[1]) + ' mm</td></tr>').join('');
+  const kp = [['Peso', a.peso != null ? fm(a.peso) + ' kg' : null], ['Altura', a.altura != null ? fm(a.altura) + ' m' : null], ['IMC', a.imc != null ? fm(a.imc) : null], ['% de gordura', a.gordura != null ? fm(a.gordura) + '%' : null], ['Massa gorda', a.massaGorda != null ? '≈ ' + fm(a.massaGorda) + ' kg' : null], ['Massa livre de gordura', a.massaLivre != null ? '≈ ' + fm(a.massaLivre) + ' kg' : null]].filter(x => x[1]);
+  $('#adbody').innerHTML =
+    '<h2>📋 <em>' + esc(a.nome) + '</em></h2><p class="hint">Avaliação de ' + dataBR(a.data) + (a.arquivos && a.arquivos.length ? ' • arquivo: ' + esc(a.arquivos.join(', ')) : '') + '</p>' +
+    '<div class="card resumo"><p>' + esc(resumo(a)) + '</p></div>' +
+    (kp.length ? '<div class="mini">' + kp.map(x => '<div><small>' + x[0] + '</small><b>' + esc(x[1]) + '</b></div>').join('') + '</div>' : '') +
+    (dobRows ? '<h3>Dobras cutâneas' + (d.protocolo ? ' — ' + esc(d.protocolo) : '') + '</h3><div style="overflow-x:auto"><table>' + dobRows + '</table></div>' : '') +
+    (medRows ? '<h3>Circunferências</h3><div style="overflow-x:auto"><table><tr><th>Medida</th><th>Direito</th><th>Esquerdo</th></tr>' + medRows + '</table></div>' : '') +
+    (a.obs ? '<h3>Observações</h3>' + blocoObs(a.obs) : '') +
+    (a.info ? '<h3>Informações do avaliador</h3>' + blocoObs(a.info) : '') +
+    '<div class="imp-btns"><button class="btn" data-avact="edit" data-id="' + esc(a.id) + '">Editar dados</button><button class="btn ghost" data-avact="del" data-id="' + esc(a.id) + '">Excluir</button></div>';
+  show('adetail');
+}
+(function ligar() {
+  const arq = $('#impFile'); if (!arq) return;
+  $('#impBtn').onclick = $('#impTop').onclick = () => arq.click();
+  arq.onchange = () => { const f = arq.files[0]; arq.value = ''; if (f) importar(f); };
+  $('#avBusca').oninput = listarAv;
+  document.addEventListener('click', e => {
+    const c = e.target.closest('[data-av]'); if (c && ehAdmin()) return detalhe(c.dataset.av);
+    const b = e.target.closest('[data-avact]'); if (!b || !ehAdmin()) return;
+    const a = avLer().find(x => x.id === b.dataset.id); if (!a) return;
+    if (b.dataset.avact === 'edit') formulario(Object.assign({}, a, { avisos: [] }));
+    if (b.dataset.avact === 'del' && confirm('Excluir a avaliação de ' + a.nome + ' (' + dataBR(a.data) + ')? Isso não pode ser desfeito.')) {
+      avGravar(avLer().filter(x => x.id !== a.id)); listarAv(); show('admin');
+    }
+  });
+  if (typeof renderAdmin === 'function') { const _ra = renderAdmin; renderAdmin = function () { _ra(); listarAv(); }; }
+})();
+
+})();
